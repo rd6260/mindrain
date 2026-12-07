@@ -60,10 +60,10 @@ export const MR_LENS_TROPHY = {
 
   /** ISO 8601 with offset, so comparisons are exact regardless of the viewer's timezone. */
   dates: {
-    registrationOpens: '2026-11-11T00:00:00+05:30',
-    registrationEnds: '2027-01-18T23:59:59+05:30',
-    submissionEnds: '2027-01-25T23:59:59+05:30',
-    resultsAnnouncement: '2027-03-10T00:00:00+05:30',
+    registrationOpens: '2026-11-03T00:00:00+05:30',
+    registrationEnds: '2027-03-31T23:59:59+05:30',
+    submissionEnds: '2027-04-15T23:59:59+05:30',
+    resultsAnnouncement: '2027-05-15T00:00:00+05:30',
   },
 
   /**

@@ -346,7 +346,7 @@ export default function HomePage() {
               { icon: <Images strokeWidth={1.6} />, text: "10 Entries Max." },
             ]}
             deadlineLabel="Registration closes"
-            deadlineValue="18 January 2027"
+            deadlineValue="31 March 2027"
             findOutMoreHref="/competition/the-mr-lens-trophy-26"
             briefModalTitle="Download Brief"
             briefModalSubtitle="The Mindrain Lens Trophy — select files to download"

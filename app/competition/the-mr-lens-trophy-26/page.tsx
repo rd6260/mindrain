@@ -25,7 +25,7 @@ const REGISTRATION_URL = MR_LENS_TROPHY.registrationPath;
 // Dates and fees live in config/projects/lensTrophy.ts. Change them there, not here.
 const { dates, fees } = MR_LENS_TROPHY;
 
-/** '2027-01-18T23:59:59+05:30' → '18 January 2027' (always shown in IST). */
+/** '2027-03-31T23:59:59+05:30' → '31 March 2027' (always shown in IST). */
 const formatDate = (iso: string) =>
   new Date(iso).toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata' });
 
