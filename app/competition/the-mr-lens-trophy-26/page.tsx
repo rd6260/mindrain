@@ -321,7 +321,7 @@ function Recognition() {
             <div className="p-8 md:p-12">
               <ListOrdered size={28} strokeWidth={1.6} className="mb-5 text-white/70" />
               <div className="flex items-baseline gap-3">
-                <span className="text-6xl md:text-7xl font-extrabold leading-none">15</span>
+                <span className="text-6xl md:text-7xl font-extrabold leading-none">10</span>
                 <span className="text-2xl font-bold">Top Winners List</span>
               </div>
               <p className="mt-3 text-white/70 text-base">Excluding the top 3 winners.</p>
