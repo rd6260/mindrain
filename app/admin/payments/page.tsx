@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
+import MonthlyChart, { type MonthTotal } from './MonthlyChart';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -74,9 +75,28 @@ const methodLabel = (m: string | null | undefined) => {
 
 const pointsFmt = (n: number) => Math.floor(n).toLocaleString('en-IN');
 
-const monthKey = (iso: string) => iso.slice(0, 7);
-
 const sum = (rows: Payment[], f: (p: Payment) => number) => rows.reduce((a, p) => a + f(p), 0);
+
+/** Totals for every month from the first payment up to this one, including months with none. */
+const monthlyTotals = (rows: Payment[]): MonthTotal[] => {
+  if (rows.length === 0) return [];
+  const byMonth = new Map<string, MonthTotal>();
+  for (const p of rows) {
+    const key = ymd(new Date(p.createdAt)).slice(0, 7); // local month, like the date filters
+    const cur = byMonth.get(key) ?? { key, count: 0, total: 0 };
+    cur.count += 1;
+    cur.total += p.gross;
+    byMonth.set(key, cur);
+  }
+  const months: MonthTotal[] = [];
+  const last = ymd(new Date()).slice(0, 7);
+  let [y, m] = Array.from(byMonth.keys()).sort()[0].split('-').map(Number);
+  for (let key = ''; key < last; m === 12 ? (y++, m = 1) : m++) {
+    key = `${y}-${String(m).padStart(2, '0')}`;
+    months.push(byMonth.get(key) ?? { key, count: 0, total: 0 });
+  }
+  return months;
+};
 
 // ─── Small UI pieces ──────────────────────────────────────────────────────────
 
@@ -369,11 +389,6 @@ export default function AdminPaymentsPage() {
                       rows={group(paid, p => p.method).sort((a, b) => b.gross - a.gross)}
                     />
                     <BreakdownTable
-                      title="By month"
-                      currency={c}
-                      rows={group(paid, p => monthKey(p.createdAt)).sort((a, b) => b.label.localeCompare(a.label))}
-                    />
-                    <BreakdownTable
                       title="By registration form"
                       currency={c}
                       rows={group(paid, p => ({ v1: 'Team registrations (v1)', v2: 'Solo registrations (v2)', v3: 'Current form (v3)' })[p.source]).sort(
@@ -427,6 +442,15 @@ export default function AdminPaymentsPage() {
             <p className="text-xs text-[#8B8B8B]">Referral figures cover all events and aren&apos;t affected by the event filter.</p>
           </div>
         )}
+
+        {/* Month-wise: follows the event filter, not the date range */}
+        {!loading && (['INR', 'USD'] as Currency[]).map(c => {
+          const months = monthlyTotals(payments.filter(p =>
+            p.currency === c && p.outcome === 'paid' && (eventFilter === 'all' || p.eventId === eventFilter)));
+          return months.length > 0 && (
+            <MonthlyChart key={`${c}-${eventFilter}`} title={`Collected per month (${c}) · all time`} months={months} format={n => money(n, c)} />
+          );
+        })}
       </div>
     </div>
   );
