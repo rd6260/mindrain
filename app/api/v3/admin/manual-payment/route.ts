@@ -3,14 +3,7 @@ import { createClient } from '@/lib/supabase/server';
 import { getProject } from '@/lib/projects';
 import { fromStoredFormData, getProjectConfig, isPaymentUnlocked, withFormValues } from '@/config/projects';
 import { mutateFormData } from '@/lib/projects/orders';
-import { MANUAL_PAYMENT_METHODS } from '@/lib/payments/manual';
-
-
-const toMinor = (v: unknown): number | null => {
-  const n = typeof v === 'string' ? Number(v) : v;
-  if (typeof n !== 'number' || !Number.isFinite(n) || n < 0) return null;
-  return Math.round(n * 100);
-};
+import { MANUAL_PAYMENT_METHODS, toMinor } from '@/lib/payments/manual';
 
 /**
  * Admin only: record a payment collected offline / outside the checkout.

@@ -1,30 +1,48 @@
+# /// script
+# requires-python = ">=3.12"
+# dependencies = [
+#     "dotenv>=0.9.9",
+#     "requests>=2.34.2",
+# ]
+# ///
 import os
 import csv
 import base64
+import mimetypes
 import requests
 from dotenv import load_dotenv
 
 load_dotenv()
 
+USE_TEST_CSV = False
 POSTMARK_API_KEY = os.getenv("POSTMARK_API_KEY")
-TEMPLATE_ID = int(os.getenv("POSTMARK_TEMPLATE_ID"))
-CSV_FILE = "/home/senku/Downloads/mindrain/data/test_list.csv"
-# CSV_FILE = "/home/senku/Downloads/mindrain/data/college_list.csv"
-ZIP_FILE = "/home/senku/Downloads/mindrain/data/The Unreal House Docs.zip"
+TEST_CSV_FILE = "/home/senku/mr home/test.csv"
+PROD_CSV_FILE = "/home/senku/mr home/COA College list FINALL.csv"
+CSV_FILE = TEST_CSV_FILE if USE_TEST_CSV else PROD_CSV_FILE
+ATTACHMENT_FILES = [
+    "/home/senku/Downloads/IMG-20261213-WA0060.jpg",
+    "/home/senku/Downloads/The Architecture of Play (Printable brief).pdf",
+]
 FROM_EMAIL = "Mind Rain <team@mindrain.org>"
-POSTMARK_BATCH_URL = "https://api.postmarkapp.com/email/batchWithTemplates"
+
+# Placeholders: {name}, {designation}, {institution_name}, {state}
+SUBJECT = ""
+TEXT_BODY = """
+
+"""
+POSTMARK_BATCH_URL = "https://api.postmarkapp.com/email/batch"
 EMAILS_PER_RUN = 5  # Number of emails to send at a time
 
 
-def load_zip_attachment(zip_path):
-    """Read and base64-encode the zip file."""
-    with open(zip_path, "rb") as f:
+def load_attachment(path):
+    """Read and base64-encode a file for Postmark."""
+    with open(path, "rb") as f:
         encoded = base64.b64encode(f.read()).decode("utf-8")
-    filename = os.path.basename(zip_path)
+    content_type, _ = mimetypes.guess_type(path)
     return {
-        "Name": filename,
+        "Name": os.path.basename(path),
         "Content": encoded,
-        "ContentType": "application/zip"
+        "ContentType": content_type or "application/octet-stream",
     }
 
 
@@ -53,22 +71,17 @@ def load_recipients(csv_path):
     return recipients
 
 
-def build_messages(recipients, attachment):
-    """Build the Messages payload for the batch endpoint."""
+def build_messages(recipients, attachments):
+    """Build the message list for the batch endpoint."""
     messages = []
     for r in recipients:
         messages.append({
             "From": FROM_EMAIL,
             "To": r["email"],
-            "TemplateId": TEMPLATE_ID,
+            "Subject": SUBJECT.format(**r),
             "ReplyTo": "team@mindrain.org",
-            "TemplateModel": {
-                "name": r["name"],
-                "designation": r["designation"],
-                "institution_name": r["institution_name"],
-                "state": r["state"],
-            },
-            "Attachments": [attachment]
+            "TextBody": TEXT_BODY.format(**r),
+            "Attachments": attachments
         })
     return messages
 
@@ -80,11 +93,10 @@ def send_batch(messages):
         "Content-Type": "application/json",
         "X-Postmark-Server-Token": POSTMARK_API_KEY,
     }
-    payload = {"Messages": messages}
 
     print(f"Sending {len(messages)} emails via Postmark...")
     # exit()
-    response = requests.post(POSTMARK_BATCH_URL, json=payload, headers=headers)
+    response = requests.post(POSTMARK_BATCH_URL, json=messages, headers=headers)
 
     if response.status_code == 200:
         results = response.json()
@@ -103,21 +115,24 @@ def main():
     # Validate env
     if not POSTMARK_API_KEY:
         raise ValueError("POSTMARK_API_KEY is not set in .env")
-    if not TEMPLATE_ID:
-        raise ValueError("POSTMARK_TEMPLATE_ID is not set in .env")
+    if "TODO" in SUBJECT or "TODO" in TEXT_BODY:
+        raise ValueError("Fill in SUBJECT and TEXT_BODY before sending")
     if not os.path.exists(CSV_FILE):
         raise FileNotFoundError(f"CSV file not found: {CSV_FILE}")
-    if not os.path.exists(ZIP_FILE):
-        raise FileNotFoundError(f"ZIP file not found: {ZIP_FILE}")
+    for path in ATTACHMENT_FILES:
+        if not os.path.exists(path):
+            raise FileNotFoundError(f"Attachment not found: {path}")
 
-    attachment = load_zip_attachment(ZIP_FILE)
+    attachments = [load_attachment(path) for path in ATTACHMENT_FILES]
     recipients = load_recipients(CSV_FILE)
 
     if not recipients:
         print("No valid recipients found in CSV. Exiting.")
         return
 
-    print(f"Loaded {len(recipients)} recipients from {CSV_FILE}")
+    mode = "TEST" if USE_TEST_CSV else "PRODUCTION"
+    print(f"[{mode}] Loaded {len(recipients)} recipients from {CSV_FILE}")
+    print(f"Attachments: {', '.join(a['Name'] for a in attachments)}")
 
     # Send emails in chunks of EMAILS_PER_RUN
     BATCH_SIZE = 500  # Postmark batch limit per request
@@ -137,7 +152,7 @@ def main():
         # Further chunk by Postmark's API limit if needed
         for j in range(0, len(run_chunk), BATCH_SIZE):
             api_chunk = run_chunk[j:j + BATCH_SIZE]
-            messages = build_messages(api_chunk, attachment)
+            messages = build_messages(api_chunk, attachments)
             send_batch(messages)
 
 

@@ -63,8 +63,7 @@ export const TIER_META: Record<Tier, { shortLabel: string; color: string; bg: st
   },
 };
 
-export function getCurrentTier(): Tier {
-  const now = new Date();
+export function getCurrentTier(now: Date = new Date()): Tier {
   // Early Bird ends 15 Sept 11:59 PM IST → cutoff is 16 Sept 00:00:00 IST (UTC+5:30)
   const earlyBirdEnd = new Date('2026-09-16T00:00:00+05:30');
   // Regular ends 15 Dec 11:59 PM IST → cutoff is 16 Dec 00:00:00 IST

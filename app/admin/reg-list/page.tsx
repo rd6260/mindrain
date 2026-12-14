@@ -2,10 +2,13 @@
 
 import { useState, useEffect } from 'react';
 import { createClient } from '@/lib/supabase/client';
-import { FUNCTION_FOLLOWS_FORM, MR_LENS_TROPHY, fromStoredFormData } from '@/config/projects';
+import { ARCHITECTURE_OF_PLAY, FUNCTION_FOLLOWS_FORM, MR_LENS_TROPHY, fromStoredFormData } from '@/config/projects';
 import { capturedQuantity, capturedBreakdown } from '@/lib/projects/orders';
 import { FFF_QUESTION_KEYS, FFF_QUESTIONS, FFF_ACCOMMODATION_LABELS, FFF_FEES_MINOR } from '@/lib/projects/functionFollowsForm';
 import { MANUAL_PAYMENT_METHODS } from '@/lib/payments/manual';
+import { architectureOfPlay } from '@/lib/projects/architectureOfPlay';
+import EditAopRegistration from './EditAopRegistration';
+import EditAopPayment from './EditAopPayment';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -50,6 +53,8 @@ type UnifiedRegistration = {
   event_title: string;
   // v2-specific fields
   document?: string;
+  // The Architecture of Play (v3): raw form_data, used for editing and pricing
+  aop?: Record<string, any>;
   // The MR Lens Trophy (v3): a single participant who buys images in one or more orders
   lens?: {
     name: string;
@@ -70,6 +75,17 @@ type UnifiedRegistration = {
     stored: Record<string, any>; // raw form_data ({ form, progress })
   };
 };
+
+const toMembers = (regId: string, members: any[]): MemberDisplay[] =>
+  members.map((m: any, i: number) => ({
+    id: `${regId}-m${i}`,
+    name: m.name || '',
+    email: m.email || '',
+    phone: m.phone || '',
+    institute: m.institute || '',
+    academic_year: m.academic_year || '',
+    institute_id: m.institute_id_url,
+  }));
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
@@ -295,15 +311,8 @@ export default function AdminRegistrationList() {
             paid: reg.paid,
             team_id: reg.team_id || '',
             registration_by: reg.registration_by,
-            members: fdMembers.map((m: any, i: number) => ({
-              id: `${reg.id}-m${i}`,
-              name: m.name || '',
-              email: m.email || '',
-              phone: m.phone || '',
-              institute: m.institute || '',
-              academic_year: m.academic_year || '',
-              institute_id: m.institute_id_url,
-            })),
+            members: toMembers(reg.id, fdMembers),
+            aop: reg.event_id === ARCHITECTURE_OF_PLAY.eventId ? fd : undefined,
             source: 'v3',
             event_title: eventInfo?.title || 'Unknown Event',
             lens: isLens
@@ -565,12 +574,25 @@ export default function AdminRegistrationList() {
   const [paymentError, setPaymentError] = useState<string | null>(null);
   const [savingPayment, setSavingPayment] = useState(false);
 
+  // The Architecture of Play fee depends on the registration and on the tier of the payment date.
+  const aopFee = (reg: UnifiedRegistration, date: string) => {
+    if (!reg.aop) return null;
+    const paidAt = new Date(`${date}T00:00:00`);
+    if (Number.isNaN(paidAt.getTime())) return null;
+    try {
+      const fee = architectureOfPlay.getBaseFee(reg.aop, paidAt);
+      return { ...fee, amount: fee.amountMinor / 100 };
+    } catch {
+      return null; // incomplete form data: the admin types the amount
+    }
+  };
+
   const openPaymentForm = (reg: UnifiedRegistration) => {
     const saved = reg.application?.stored.form?.accommodation;
     const accommodation: Accommodation = saved === 'without' ? 'without' : 'with';
     setPaymentForm({
       accommodation,
-      amount: String(FFF_FEES_MINOR[accommodation] / 100),
+      amount: String(reg.aop ? aopFee(reg, today())?.amount ?? '' : FFF_FEES_MINOR[accommodation] / 100),
       method: 'upi',
       reference: '',
       paidAt: today(),
@@ -607,7 +629,8 @@ export default function AdminRegistrationList() {
 
       const id = paymentFor.id;
       setRegistrations(prev => prev.map(r => {
-        if (r.id !== id || !r.application) return r;
+        if (r.id !== id) return r;
+        if (!r.application) return { ...r, paid: true, aop: body.form_data ?? r.aop };
         const stored = body.form_data ?? {
           ...r.application.stored,
           progress: { ...(r.application.stored.progress ?? {}), [FUNCTION_FOLLOWS_FORM.paymentStage]: 'approved' },
@@ -631,6 +654,28 @@ export default function AdminRegistrationList() {
     } finally {
       setSavingPayment(false);
     }
+  };
+
+  const [editing, setEditing] = useState<UnifiedRegistration | null>(null);
+
+  const [paymentEditing, setPaymentEditing] = useState<UnifiedRegistration | null>(null);
+
+  const applyEdit = (formData: Record<string, any>, teamId: string) => {
+    const id = editing?.id;
+    setRegistrations(prev => prev.map(r => r.id === id
+      ? {
+          ...r,
+          team_id: teamId,
+          group: formData.group || '',
+          category: formData.category || '',
+          team_type: formData.team_type || '',
+          country: formData.country || '',
+          members: toMembers(r.id, formData.members || []),
+          aop: formData,
+        }
+      : r
+    ));
+    setEditing(null);
   };
 
   const setStageStatus = async (reg: UnifiedRegistration, stage: string, status: string) => {
@@ -888,6 +933,33 @@ export default function AdminRegistrationList() {
                           title="Remove the recorded payment"
                         >
                           REMOVE PAYMENT
+                        </button>
+                      )}
+                      {reg.aop && (
+                        <button
+                          onClick={() => setEditing(reg)}
+                          className="px-3 py-1 bg-white border border-[#2C5F5F] text-[#2C5F5F] rounded-full text-xs font-bold hover:bg-[#2C5F5F] hover:text-white transition-colors"
+                          title="Edit registration details"
+                        >
+                          EDIT
+                        </button>
+                      )}
+                      {reg.aop && reg.paid && (
+                        <button
+                          onClick={() => setPaymentEditing(reg)}
+                          className="px-3 py-1 bg-white border border-[#2D5F4F] text-[#2D5F4F] rounded-full text-xs font-bold hover:bg-[#2D5F4F] hover:text-white transition-colors"
+                          title="View and edit payment details"
+                        >
+                          PAYMENT
+                        </button>
+                      )}
+                      {reg.aop && !reg.paid && (
+                        <button
+                          onClick={() => openPaymentForm(reg)}
+                          className="px-3 py-1 bg-white border border-[#2D5F4F] text-[#2D5F4F] rounded-full text-xs font-bold hover:bg-[#2D5F4F] hover:text-white transition-colors"
+                          title="Record a payment and mark as paid"
+                        >
+                          MARK PAID
                         </button>
                       )}
                       {(!reg.paid || reg.application) && (
@@ -1152,9 +1224,9 @@ export default function AdminRegistrationList() {
           <div className="bg-[#F8F7F2] rounded-2xl w-full max-w-md max-h-[90vh] overflow-y-auto p-6 shadow-2xl border border-[#D0CEC2]">
             <h3 className="text-xl font-bold text-[#1A1A1A] mb-1">Record Payment</h3>
             <p className="text-sm text-[#6B6B6B] mb-5">
-              {paymentFor.application?.details.name || paymentFor.user_info?.name || 'Applicant'} · {paymentFor.team_id}
+              {paymentFor.application?.details.name || paymentFor.members[0]?.name || paymentFor.user_info?.name || 'Applicant'} · {paymentFor.team_id}
               <br />
-              Saving adds a captured payment, marks the registration as paid and approves the fee stage.
+              Saving adds a captured payment and marks the registration as paid{paymentFor.application ? ', approving the fee stage' : ''}.
             </p>
 
             {paymentError && (
@@ -1162,28 +1234,38 @@ export default function AdminRegistrationList() {
             )}
 
             <div className="space-y-4 text-sm">
-              <div>
-                <span className="block font-semibold text-[#1A1A1A] mb-1.5">Accommodation</span>
-                <div className="grid grid-cols-2 gap-2">
-                  {(Object.keys(FFF_FEES_MINOR) as Accommodation[]).map(a => (
-                    <button
-                      key={a}
-                      type="button"
-                      onClick={() => setPaymentForm(f => ({ ...f, accommodation: a, amount: String(FFF_FEES_MINOR[a] / 100) }))}
-                      className={`px-3 py-2 rounded-xl border text-left ${
-                        paymentForm.accommodation === a ? 'border-[#2C5F5F] bg-[#2C5F5F]/5 ring-2 ring-[#2C5F5F]/15' : 'border-[#D0CEC2] bg-white'
-                      }`}
-                    >
-                      <span className="block font-semibold text-[#1A1A1A]">{FFF_ACCOMMODATION_LABELS[a]}</span>
-                      <span className="text-xs text-[#6B6B6B]">Fee ₹{(FFF_FEES_MINOR[a] / 100).toLocaleString('en-IN')}</span>
-                    </button>
-                  ))}
+              {paymentFor.application && (
+                <div>
+                  <span className="block font-semibold text-[#1A1A1A] mb-1.5">Accommodation</span>
+                  <div className="grid grid-cols-2 gap-2">
+                    {(Object.keys(FFF_FEES_MINOR) as Accommodation[]).map(a => (
+                      <button
+                        key={a}
+                        type="button"
+                        onClick={() => setPaymentForm(f => ({ ...f, accommodation: a, amount: String(FFF_FEES_MINOR[a] / 100) }))}
+                        className={`px-3 py-2 rounded-xl border text-left ${
+                          paymentForm.accommodation === a ? 'border-[#2C5F5F] bg-[#2C5F5F]/5 ring-2 ring-[#2C5F5F]/15' : 'border-[#D0CEC2] bg-white'
+                        }`}
+                      >
+                        <span className="block font-semibold text-[#1A1A1A]">{FFF_ACCOMMODATION_LABELS[a]}</span>
+                        <span className="text-xs text-[#6B6B6B]">Fee ₹{(FFF_FEES_MINOR[a] / 100).toLocaleString('en-IN')}</span>
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              </div>
+              )}
+              {paymentFor.aop && (() => {
+                const fee = aopFee(paymentFor, paymentForm.paidAt);
+                return fee && (
+                  <p className="p-3 bg-white border border-[#E5E3D7] rounded-xl text-[#6B6B6B]">
+                    Fee on the payment date: <span className="font-semibold text-[#1A1A1A]">{fee.currency} {fee.amount.toLocaleString('en-IN')}</span> · {fee.badge}
+                  </p>
+                );
+              })()}
 
               <div className="grid grid-cols-2 gap-3">
                 <label className="block">
-                  <span className="block font-semibold text-[#1A1A1A] mb-1.5">Amount received (₹)</span>
+                  <span className="block font-semibold text-[#1A1A1A] mb-1.5">Amount received ({paymentFor.aop && aopFee(paymentFor, paymentForm.paidAt)?.currency === 'USD' ? '$' : '₹'})</span>
                   <input type="number" min="1" step="0.01" value={paymentForm.amount}
                     onChange={e => setPaymentForm(f => ({ ...f, amount: e.target.value }))}
                     className="w-full px-3 py-2 bg-white border border-[#D0CEC2] rounded-xl outline-none focus:border-[#2C5F5F]" />
@@ -1191,7 +1273,11 @@ export default function AdminRegistrationList() {
                 <label className="block">
                   <span className="block font-semibold text-[#1A1A1A] mb-1.5">Payment date</span>
                   <input type="date" max={today()} value={paymentForm.paidAt}
-                    onChange={e => setPaymentForm(f => ({ ...f, paidAt: e.target.value }))}
+                    onChange={e => setPaymentForm(f => ({
+                      ...f,
+                      paidAt: e.target.value,
+                      amount: String(aopFee(paymentFor, e.target.value)?.amount ?? f.amount),
+                    }))}
                     className="w-full px-3 py-2 bg-white border border-[#D0CEC2] rounded-xl outline-none focus:border-[#2C5F5F]" />
                 </label>
               </div>
@@ -1217,7 +1303,7 @@ export default function AdminRegistrationList() {
               <div className="grid grid-cols-2 gap-3">
                 <label className="block">
                   <span className="block font-semibold text-[#1A1A1A] mb-1.5">
-                    Gateway fee (₹) <span className="font-normal text-[#8B8B8B]">(optional)</span>
+                    Gateway fee ({paymentFor.aop && aopFee(paymentFor, paymentForm.paidAt)?.currency === 'USD' ? '$' : '₹'}) <span className="font-normal text-[#8B8B8B]">(optional)</span>
                   </span>
                   <input type="number" min="0" step="0.01" value={paymentForm.gatewayFee}
                     onChange={e => setPaymentForm(f => ({ ...f, gatewayFee: e.target.value }))}
@@ -1225,7 +1311,7 @@ export default function AdminRegistrationList() {
                 </label>
                 <label className="block">
                   <span className="block font-semibold text-[#1A1A1A] mb-1.5">
-                    GST on fee (₹) <span className="font-normal text-[#8B8B8B]">(optional)</span>
+                    GST on fee ({paymentFor.aop && aopFee(paymentFor, paymentForm.paidAt)?.currency === 'USD' ? '$' : '₹'}) <span className="font-normal text-[#8B8B8B]">(optional)</span>
                   </span>
                   <input type="number" min="0" step="0.01" value={paymentForm.tax}
                     onChange={e => setPaymentForm(f => ({ ...f, tax: e.target.value }))}
@@ -1253,6 +1339,26 @@ export default function AdminRegistrationList() {
             </div>
           </div>
         </div>
+      )}
+
+      {editing?.aop && (
+        <EditAopRegistration
+          registrationId={editing.id}
+          teamId={editing.team_id}
+          paid={editing.paid}
+          formData={editing.aop}
+          onClose={() => setEditing(null)}
+          onSaved={applyEdit}
+        />
+      )}
+
+      {paymentEditing && (
+        <EditAopPayment
+          registrationId={paymentEditing.id}
+          teamId={paymentEditing.team_id}
+          currency={paymentEditing.country.toLowerCase() === 'india' ? 'INR' : 'USD'}
+          onClose={() => setPaymentEditing(null)}
+        />
       )}
 
       {/* Remove Payment Confirmation Modal */}

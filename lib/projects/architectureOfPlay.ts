@@ -65,8 +65,8 @@ export const architectureOfPlay: ProjectConfig = {
     return `${codeName}-${group}-${category}-${team}-${String(sequence).padStart(4, '0')}`;
   },
 
-  getBaseFee(formData, _now) {
-    return feeFor(formData, getCurrentTier());
+  getBaseFee(formData, now) {
+    return feeFor(formData, getCurrentTier(now));
   },
 
   getSummary(fd, fee) {

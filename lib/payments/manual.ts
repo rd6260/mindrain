@@ -8,3 +8,10 @@ export const MANUAL_PAYMENT_METHODS = [
   { value: 'razorpay_link', label: 'Razorpay payment link' },
   { value: 'other', label: 'Other' },
 ] as const;
+
+/** Major units (e.g. rupees, as typed by an admin) to minor units; null when not a valid amount. */
+export const toMinor = (v: unknown): number | null => {
+  const n = typeof v === 'string' ? Number(v) : v;
+  if (typeof n !== 'number' || !Number.isFinite(n) || n < 0) return null;
+  return Math.round(n * 100);
+};
